@@ -13,8 +13,8 @@ permissions:
 
 env:
   AWS_REGION:    us-east-1
-  ECR_REPO:      andes-api-${{ vars.APELLIDO }}
-  CLUSTER_NAME:  andes-eks-${{ vars.APELLIDO }}
+  ECR_REPO:      andes-api-quispe
+  CLUSTER_NAME:  andes-eks-quispe
   NAMESPACE:     andes-prod
   DEPLOYMENT:    api
 

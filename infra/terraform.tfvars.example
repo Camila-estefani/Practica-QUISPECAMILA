@@ -2,5 +2,5 @@
 # NUNCA subas terraform.tfvars al repositorio (ya está en .gitignore).
 
 aws_region = "us-east-1"
-apellido   = "quispecamila"
+apellido   = "quispe"
 alumno_tag = "quispe-camila"

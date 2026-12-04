@@ -1,82 +1,187 @@
-# Andes Market – Amazon EKS · AP7
+# 🏔️ Andes Market — Amazon EKS
 
-> **Alumno:** Camila Quispe  
-> **Código:** _[Tu código de estudiante]_  
-> **Curso:** Kubernetes y DevOps – S09 / AP7  
-> **Video:** _[Enlace YouTube no listado / Google Drive]_
+<div align="center">
+
+![AWS](https://img.shields.io/badge/AWS-EKS-orange?logo=amazon-aws)
+![Terraform](https://img.shields.io/badge/IaC-Terraform-purple?logo=terraform)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-1.31-blue?logo=kubernetes)
+![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-black?logo=github-actions)
+
+</div>
 
 ---
 
-## Arquitectura
+| Campo           | Detalle                                      |
+|-----------------|----------------------------------------------|
+| **Alumno**      | Quispe Estefanía Camila                      |
+| **N° de orden** | 18                                           |
+| **Curso**       | Kubernetes y DevOps                          |
+| **Sesión**      | S09 · AP7                                    |
+| **Clúster**     | `andes-eks-quispe`                           |
+| **Región AWS**  | `us-east-1`                                  |
+| **Video**       | _(agrega el enlace de YouTube/Drive aquí)_   |
+
+---
+
+## 📐 Arquitectura
 
 ```
-Internet → ALB (subred pública)
-               ↓
-         Ingress (alb)
-        /            \
-   /api/*          /*
-  API pods      Frontend pods
-  (Deployment)  (Deployment)
-       ↓
-   DB (StatefulSet)
-   PostgreSQL + EBS gp3
+                        ┌─────────────────────────────────────────┐
+                        │           VPC  10.0.0.0/16              │
+                        │                                         │
+   Internet             │  Subredes PÚBLICAS (us-east-1a / 1b)   │
+   ─────────► IGW ─────►│  10.0.1.0/24 · 10.0.2.0/24            │
+                        │          │                              │
+                        │      ALB (internet-facing)             │
+                        │          │                              │
+                        │  ┌───────▼──────────────────────────┐  │
+                        │  │   Subredes PRIVADAS               │  │
+                        │  │   10.0.10.0/24 · 10.0.11.0/24   │  │
+                        │  │                                   │  │
+                        │  │  Ingress (alb)                    │  │
+                        │  │   /api/* ──► API pods (Node.js)   │  │
+                        │  │   /*     ──► Frontend pods (Nginx) │  │
+                        │  │                │                   │  │
+                        │  │            DB pod                  │  │
+                        │  │          (PostgreSQL)              │  │
+                        │  │          StatefulSet               │  │
+                        │  │          PVC EBS gp3 5Gi           │  │
+                        │  └───────────────────────────────────┘  │
+                        │          │                              │
+                        │      NAT Gateway (único)               │
+                        │          │                              │
+                        └──────────┼──────────────────────────────┘
+                                   │
+                              Amazon ECR
+                           (imágenes Docker)
 ```
 
-Todos los nodos, pods y la DB viven en **subredes privadas**.  
-Solo el ALB y el NAT Gateway están en subredes públicas.
+**Regla de seguridad:** solo el ALB y el NAT Gateway viven en subredes públicas. Los nodos, los pods y la base de datos nunca tienen IP pública.
 
 ---
 
-## Requisitos
+## 🗂️ Estructura del repositorio
 
-| Herramienta | Versión mínima |
-|-------------|----------------|
-| AWS CLI     | v2             |
-| Terraform   | ≥ 1.6          |
-| kubectl     | misma versión menor que el clúster |
-| Helm        | 3              |
-| Docker      | 24+            |
-| k6 (carga)  | 0.50+          |
+```
+andes-eks-quispe/
+│
+├── infra/                          # Infraestructura como Código (Terraform)
+│   ├── main.tf                     # VPC, EKS, ECR, IAM/IRSA
+│   ├── helm.tf                     # metrics-server + AWS Load Balancer Controller
+│   ├── variables.tf                # Variables del módulo
+│   ├── outputs.tf                  # Outputs: URLs, ARNs, IDs
+│   └── terraform.tfvars.example    # Plantilla de variables (renombrar y completar)
+│
+├── apps/
+│   ├── api/                        # API REST — Node.js + Express
+│   │   ├── src/index.js            # Endpoints: GET /api/products, POST /api/products
+│   │   ├── Dockerfile              # Multi-stage, usuario no-root
+│   │   └── package.json
+│   └── frontend/                   # Frontend estático — Nginx
+│       ├── index.html              # SPA con fetch a /api/products
+│       ├── nginx.conf              # Configuración Nginx
+│       └── Dockerfile              # Multi-stage, usuario no-root
+│
+├── k8s/                            # Manifiestos Kubernetes (namespace: andes-prod)
+│   ├── 00-namespace.yaml           # Namespace andes-prod
+│   ├── 01-storage-class.yaml       # StorageClass gp3 (EBS CSI)
+│   ├── 02-secret.yaml              # Credenciales PostgreSQL (base64)
+│   ├── 03-configmap.yaml           # Configuración de la API
+│   ├── 04-db-statefulset.yaml      # PostgreSQL StatefulSet + Service headless + PVC 5Gi
+│   ├── 05-api-deployment.yaml      # API Deployment (2 réplicas) + Service ClusterIP
+│   ├── 06-frontend-deployment.yaml # Frontend Deployment (2 réplicas) + Service ClusterIP
+│   ├── 07-ingress.yaml             # Ingress ALB (rutas / y /api)
+│   └── 08-hpa.yaml                 # HPA: min 2 · max 6 · target 60% CPU
+│
+├── .github/
+│   └── workflows/
+│       └── deploy.yml              # Pipeline CI/CD con OIDC (sin llaves fijas)
+│
+├── load-test/
+│   ├── load-test.js                # Script k6 (4 min, rampa hasta 100 usuarios)
+│   └── run-hey.sh                  # Alternativa con 'hey'
+│
+└── docs/                           # Informe PDF y diagrama (a completar)
+```
 
 ---
 
-## 1 · Desplegar la infraestructura
+## 🛠️ Requisitos previos
+
+Instala estas herramientas antes de empezar:
+
+| Herramienta | Versión | Instalación |
+|---|---|---|
+| AWS CLI v2 | ≥ 2.x | [docs.aws.amazon.com](https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2.html) |
+| Terraform | ≥ 1.6 | [developer.hashicorp.com](https://developer.hashicorp.com/terraform/install) |
+| kubectl | 1.31.x | [kubernetes.io](https://kubernetes.io/docs/tasks/tools/) |
+| Helm | ≥ 3 | [helm.sh](https://helm.sh/docs/intro/install/) |
+| Docker | ≥ 24 | [docs.docker.com](https://docs.docker.com/get-docker/) |
+| k6 | ≥ 0.50 | [k6.io](https://k6.io/docs/get-started/installation/) |
+
+Configura tus credenciales AWS:
 
 ```bash
-# 1. Clona el repo
-git clone https://github.com/<tu-usuario>/andes-eks-<apellido>.git
-cd andes-eks-<apellido>
+aws configure
+# AWS Access Key ID: <tu key>
+# AWS Secret Access Key: <tu secret>
+# Default region: us-east-1
+# Default output: json
+```
 
-# 2. Configura variables
+---
+
+## 🚀 Despliegue paso a paso
+
+### Fase 1 · Infraestructura con Terraform
+
+```bash
+# 1. Entra a la carpeta infra
 cd infra
-cp terraform.tfvars.example terraform.tfvars
-# Edita terraform.tfvars con tu apellido y región
 
-# 3. Descarga la política IAM del ALB Controller
+# 2. Descarga la política IAM oficial del AWS Load Balancer Controller
 curl -o alb-iam-policy.json \
   https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v2.7.2/docs/install/iam_policy.json
 
-# 4. Inicializa y despliega
-terraform init
-terraform plan
-terraform apply -auto-approve
+# 3. Crea tu archivo de variables (NO lo subas al repo, ya está en .gitignore)
+cp terraform.tfvars.example terraform.tfvars
+# El archivo ya tiene apellido=quispe y alumno_tag=quispe-camila
 
-# 5. Configura kubectl
+# 4. Inicializa Terraform y descarga los módulos
+terraform init
+
+# 5. Revisa el plan antes de aplicar
+terraform plan
+
+# 6. Crea toda la infraestructura (~15 min)
+terraform apply -auto-approve
+```
+
+> 💡 Terraform crea: VPC con 2 AZs, Internet Gateway, NAT Gateway (único), 4 subredes etiquetadas, clúster EKS `andes-eks-quispe`, node group con 2× t3.small, provider OIDC, 2 repositorios ECR con escaneo de vulnerabilidades, IAM role para el ALB Controller (IRSA), metrics-server y AWS Load Balancer Controller vía Helm.
+
+### Fase 2 · Conectar kubectl al clúster
+
+```bash
 aws eks update-kubeconfig \
   --region us-east-1 \
-  --name andes-eks-<apellido>
+  --name andes-eks-quispe
 
+# Verificar nodos Ready
 kubectl get nodes -o wide
 ```
 
----
+Salida esperada:
+```
+NAME            STATUS   ROLES    AGE   VERSION   INTERNAL-IP   ...
+ip-10-0-10-xx   Ready    <none>   2m    v1.31.x   10.0.10.xx
+ip-10-0-11-xx   Ready    <none>   2m    v1.31.x   10.0.11.xx
+```
 
-## 2 · Publicar imágenes en ECR
+### Fase 3 · Publicar imágenes en ECR
 
 ```bash
-# Variables (reemplaza con tus valores)
+# Variables
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-APELLIDO=<apellido>
 REGION=us-east-1
 
 # Login ECR
@@ -84,158 +189,289 @@ aws ecr get-login-password --region $REGION \
   | docker login --username AWS \
     --password-stdin $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com
 
-# Build & push API
+# ── API ──────────────────────────────────────────────────────────────
 docker build -t andes-api apps/api/
-docker tag andes-api:latest \
-  $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-$APELLIDO:v1.0.0
-docker push $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-$APELLIDO:v1.0.0
 
-# Build & push Frontend
+docker tag andes-api:latest \
+  $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-quispe:v1.0.0
+
+docker push \
+  $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-quispe:v1.0.0
+
+# ── Frontend ─────────────────────────────────────────────────────────
 docker build -t andes-frontend apps/frontend/
+
 docker tag andes-frontend:latest \
-  $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-frontend-$APELLIDO:v1.0.0
-docker push $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-frontend-$APELLIDO:v1.0.0
+  $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-frontend-quispe:v1.0.0
+
+docker push \
+  $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-frontend-quispe:v1.0.0
 ```
 
----
+### Fase 4 · Desplegar la aplicación en Kubernetes
 
-## 3 · Desplegar la aplicación
+Antes de aplicar, reemplaza `<ACCOUNT_ID>` en los archivos de Deployment:
 
 ```bash
-# Edita k8s/05-api-deployment.yaml y k8s/06-frontend-deployment.yaml
-# Reemplaza <ACCOUNT_ID> y <APELLIDO> con los valores reales
+# En k8s/05-api-deployment.yaml y k8s/06-frontend-deployment.yaml
+# cambia <ACCOUNT_ID> por el ID real de tu cuenta AWS
+# Puedes obtenerlo con:
+echo $ACCOUNT_ID
+```
 
+Luego aplica los manifiestos en orden:
+
+```bash
 kubectl apply -f k8s/00-namespace.yaml
 kubectl apply -f k8s/01-storage-class.yaml
 kubectl apply -f k8s/02-secret.yaml
 kubectl apply -f k8s/03-configmap.yaml
 kubectl apply -f k8s/04-db-statefulset.yaml
-kubectl wait --for=condition=ready pod/db-0 -n andes-prod --timeout=120s
+
+# Espera a que PostgreSQL esté listo antes de arrancar la API
+kubectl wait --for=condition=ready pod/db-0 \
+  -n andes-prod --timeout=180s
+
 kubectl apply -f k8s/05-api-deployment.yaml
 kubectl apply -f k8s/06-frontend-deployment.yaml
 kubectl apply -f k8s/07-ingress.yaml
 kubectl apply -f k8s/08-hpa.yaml
 
+# Verificar que todo esté corriendo
 kubectl get all -n andes-prod
 ```
 
----
+### Fase 5 · Obtener la URL del ALB
 
-## 4 · Verificar exposición
+El ALB tarda ~2–3 minutos en provisionar. Cuando esté listo:
 
 ```bash
-# Obtener URL del ALB (tarda ~2-3 min en provisionar)
-kubectl get ingress -n andes-prod
+kubectl get ingress andes-ingress -n andes-prod
 
-# Probar
 ALB_URL=$(kubectl get ingress andes-ingress -n andes-prod \
   -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
 
+echo "Frontend: http://$ALB_URL"
+echo "API:      http://$ALB_URL/api/products"
+```
+
+Prueba rápida:
+
+```bash
+# Listar productos (vacío al inicio)
 curl http://$ALB_URL/api/products
+
+# Crear un producto
 curl -X POST http://$ALB_URL/api/products \
   -H "Content-Type: application/json" \
   -d '{"name":"Lomo Saltado","price":25.90,"stock":100}'
+
+# Verificar que se guardó
+curl http://$ALB_URL/api/products
 ```
 
 ---
 
-## 5 · Prueba de carga (HPA)
+## ⚡ Prueba de carga y escalado (HPA)
 
+Abre **dos terminales** simultáneas:
+
+**Terminal 1 — monitorear el HPA:**
 ```bash
-ALB_URL=<tu-alb-url>
+kubectl get hpa api-hpa -n andes-prod -w
+```
 
-# Con k6
+**Terminal 2 — lanzar la carga:**
+```bash
+# Con k6 (recomendado)
 k6 run --env ALB_URL=http://$ALB_URL load-test/load-test.js
 
-# Monitorear en otra terminal
-kubectl get hpa -n andes-prod -w
+# O con hey (más simple)
+bash load-test/run-hey.sh http://$ALB_URL
 ```
+
+Qué esperar:
+1. Los pods de API escalan de 2 → hasta 6 réplicas cuando CPU supera el 60%
+2. Al terminar la carga, el HPA espera ~2 min y baja gradualmente de vuelta a 2
 
 ---
 
-## 6 · Actualización sin cortes (v1.1.0)
+## 🔄 Actualización sin cortes (Rolling Update)
+
+### Publicar v1.1.0
 
 ```bash
-# 1. Modifica apps/api/src/index.js: cambia APP_VERSION a 1.1.0
-# 2. Construye y sube la nueva imagen
-docker build -t $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-$APELLIDO:v1.1.0 apps/api/
-docker push $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-$APELLIDO:v1.1.0
+# 1. Modifica apps/api/src/index.js
+#    Cambia APP_VERSION a '1.1.0' en la línea: const VERSION = ...
 
-# 3. Mientras corre un loop de curl en otra terminal:
-while true; do curl -s http://$ALB_URL/api/products | jq .version; sleep 0.5; done
+# 2. Construir y subir
+docker build -t $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-quispe:v1.1.0 apps/api/
+docker push $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-quispe:v1.1.0
 
-# 4. Actualiza
+# 3. En otra terminal, correr loop de curl para verificar que no hay cortes:
+while true; do
+  curl -s http://$ALB_URL/api/products | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('version','?'))"
+  sleep 0.3
+done
+
+# 4. Actualizar el Deployment (con maxUnavailable:0, maxSurge:1 — sin cortes)
 kubectl set image deployment/api \
-  api=$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-$APELLIDO:v1.1.0 \
+  api=$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-quispe:v1.1.0 \
   -n andes-prod
+
 kubectl rollout status deployment/api -n andes-prod
 ```
 
----
-
-## 7 · Rollback
+### Simular fallo y rollback
 
 ```bash
-# Desplegar imagen rota (v1.2.0 inexistente)
+# 1. Desplegar una imagen inexistente (v1.2.0)
 kubectl set image deployment/api \
-  api=$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-$APELLIDO:v1.2.0 \
+  api=$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/andes-api-quispe:v1.2.0 \
   -n andes-prod
 
-# Observar el fallo
+# 2. Observar el fallo
 kubectl rollout status deployment/api -n andes-prod
 kubectl get pods -n andes-prod
-kubectl describe pod <pod-name> -n andes-prod
+kubectl describe pod <nombre-del-pod-roto> -n andes-prod
+# Buscar: ErrImagePull o ImagePullBackOff
 
-# Revertir
+# 3. Revertir a la versión anterior
 kubectl rollout undo deployment/api -n andes-prod
+
+# 4. Ver el historial completo
 kubectl rollout history deployment/api -n andes-prod
 ```
 
 ---
 
-## 8 · CI/CD – Configuración
+## 🔁 CI/CD — GitHub Actions
 
-En tu repositorio de GitHub, configura:
+El pipeline en `.github/workflows/deploy.yml` se activa en cada `push` a `main` cuando hay cambios en `apps/api/`.
 
-**Variables** (`Settings → Variables → Actions`):
-- `APELLIDO` → tu apellido
+**Flujo:**
+```
+push a main
+    │
+    ▼
+Checkout del código
+    │
+    ▼
+Autenticación AWS con OIDC (sin llaves fijas)
+    │
+    ▼
+Login a Amazon ECR
+    │
+    ▼
+docker build + docker push (tag = commit SHA)
+    │
+    ▼
+aws eks update-kubeconfig
+    │
+    ▼
+kubectl set image → kubectl rollout status
+```
 
-**Secrets** (`Settings → Secrets → Actions`):
-- `AWS_ROLE_ARN` → ARN del rol IAM que GitHub puede asumir via OIDC
+**Configuración necesaria en GitHub:**
 
-Rol IAM para GitHub Actions OIDC: crea un rol con trust policy hacia  
-`token.actions.githubusercontent.com` y permisos de ECR + EKS.
+1. Crea un rol IAM en AWS con trust policy hacia GitHub OIDC:
+   - Proveedor: `token.actions.githubusercontent.com`
+   - Permisos: `AmazonEC2ContainerRegistryPowerUser` + `AmazonEKSClusterPolicy`
+
+2. En el repo → Settings → Secrets → Actions:
+   - `AWS_ROLE_ARN` → ARN del rol que creaste
 
 ---
 
-## 9 · Destruir todo
+## 📊 Observabilidad
+
+Ver logs de la API en tiempo real:
 
 ```bash
-# Eliminar recursos de K8s (libera ALB y volúmenes)
+kubectl logs -f -l app=api -n andes-prod --all-containers
+
+# O un pod específico
+kubectl logs <nombre-pod-api> -n andes-prod
+```
+
+Ver métricas de consumo:
+
+```bash
+kubectl top nodes
+kubectl top pods -n andes-prod
+```
+
+Ver estado del HPA con métricas actuales:
+
+```bash
+kubectl describe hpa api-hpa -n andes-prod
+```
+
+---
+
+## 💣 Destruir todo (obligatorio al terminar)
+
+Sigue este orden para evitar recursos huérfanos:
+
+```bash
+# 1. Eliminar el namespace libera el ALB y los volúmenes EBS
 kubectl delete namespace andes-prod
 kubectl delete storageclass gp3
 
-# Esperar ~2 min para que AWS libere el ALB, luego:
+# 2. Esperar ~2 min a que AWS libere el ALB, luego destruir con Terraform
 cd infra
 terraform destroy -auto-approve
 ```
 
-**Verificar que no queda nada:**
-- Consola AWS → EC2 → Load Balancers (vacío)
-- Consola AWS → VPC → NAT Gateways (terminados)
-- Consola AWS → EBS → Volumes (ninguno en use)
+**Verificar que no queda nada (consola AWS):**
+
+| Servicio | Qué verificar |
+|---|---|
+| EC2 → Load Balancers | Lista vacía |
+| VPC → NAT Gateways | Estado: Deleted |
+| EC2 → Volumes (EBS) | Sin volúmenes `in-use` |
+| EKS | Sin clústeres |
+| ECR | Puedes dejar los repos o borrarlos manualmente |
 
 ---
 
-## Costo estimado
+## 💰 Costo estimado
 
-| Recurso | Costo aprox/día |
-|---------|----------------|
-| EKS Control Plane | $0.10/h → ~$2.40/día |
-| 2× t3.small | $0.023/h c/u → ~$1.10/día |
-| NAT Gateway | $0.045/h → ~$1.08/día |
-| ALB | $0.008/h → ~$0.19/día |
-| EBS gp3 5Gi | ~$0.013/día |
-| **Total aprox.** | **~$5 USD/día** |
+| Recurso | Costo por hora | Costo por día |
+|---|---|---|
+| EKS Control Plane | $0.10 | ~$2.40 |
+| 2× t3.small (nodos) | $0.023 c/u | ~$1.10 |
+| NAT Gateway | $0.045 | ~$1.08 |
+| ALB | $0.008 | ~$0.19 |
+| EBS gp3 (5 Gi) | — | ~$0.02 |
+| **Total** | | **~$4.80 USD/día** |
 
-> Con los créditos de AWS Free Tier (~$100–200), el ambiente aguanta ~20–40 días encendido. **Destruir al terminar cada sesión de trabajo.**
+Con ~$200 en créditos: aproximadamente **40 días** de ambiente activo.  
+**Destruye siempre al terminar cada sesión.**
+
+---
+
+## ❓ Preguntas de comprensión (resumen)
+
+1. **NAT Gateway:** los nodos están en subredes privadas para que no sean accesibles desde Internet; el NAT Gateway les permite salir a Internet (descargar imágenes, llamar APIs AWS) sin tener IP pública. Sin él, los nodos no pueden hacer pull de imágenes ni comunicarse con el plano de control de EKS.
+
+2. **HPA sin CPU requests:** sin `requests.cpu` en el Deployment, el HPA no puede calcular el porcentaje de utilización y se queda en estado `unknown`. No escala.
+
+3. **Borrar el pod de DB:** el StatefulSet lo recrea automáticamente. El PVC (volumen EBS) persiste independientemente del pod, por lo que los datos no se pierden.
+
+4. **readinessProbe vs livenessProbe:** `readinessProbe` decide si el pod recibe tráfico (si falla, el Service lo saca de rotación). `livenessProbe` decide si el pod está vivo (si falla, kubelet lo reinicia). Configurar mal el readiness deja pods que no sirven recibiendo tráfico; configurar mal el liveness reinicia pods sanos en bucle.
+
+5. **IRSA/OIDC vs llaves fijas:** las llaves de acceso pueden filtrarse (logs, variables de entorno, repositorios). IRSA asigna permisos directamente al pod/ServiceAccount mediante tokens temporales firmados por AWS, sin ninguna credencial de larga duración.
+
+6. **Costo 24/7 un mes:** ~$144 USD/mes. Para reducirlo: (a) usar Spot Instances para los nodos (~70% menos), (b) apagar el clúster fuera del horario de trabajo con `eksctl scale nodegroup --nodes=0`.
+
+---
+
+## 📎 Recursos oficiales
+
+- [Amazon EKS User Guide](https://docs.aws.amazon.com/eks/latest/userguide/)
+- [EKS Best Practices Guide](https://aws.github.io/aws-eks-best-practices/)
+- [AWS Load Balancer Controller](https://kubernetes-sigs.github.io/aws-load-balancer-controller/)
+- [terraform-aws-modules/eks](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/latest)
+- [Kubernetes HPA Docs](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
+- [k6 Load Testing](https://k6.io/docs/)

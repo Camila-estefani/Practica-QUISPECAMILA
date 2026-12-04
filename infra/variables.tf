@@ -7,7 +7,7 @@ variable "aws_region" {
 variable "apellido" {
   description = "Apellido del estudiante (en minúsculas, sin espacios)"
   type        = string
-  default     = "quispecamila"
+  default     = "quispe"
 }
 
 variable "alumno_tag" {
