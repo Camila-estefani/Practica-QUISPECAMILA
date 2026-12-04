@@ -21,7 +21,7 @@ spec:
       containers:
         - name: frontend
           # Reemplaza <ACCOUNT_ID> y <APELLIDO> con tus valores reales
-          image: <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/andes-frontend-<APELLIDO>:v1.0.0
+          image: <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/andes-frontend-quispecamila:v1.0.0
           ports:
             - containerPort: 80
           resources:

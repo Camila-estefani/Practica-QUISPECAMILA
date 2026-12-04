@@ -23,7 +23,7 @@ spec:
       containers:
         - name: api
           # Reemplaza <ACCOUNT_ID> y <APELLIDO> con tus valores reales
-          image: <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/andes-api-<APELLIDO>:v1.0.0
+          image: <ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/andes-api-quispecamila:v1.0.0
           ports:
             - containerPort: 3000
           envFrom:

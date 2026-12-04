@@ -1,6 +1,6 @@
 # Andes Market – Amazon EKS · AP7
 
-> **Alumno:** _[Tu nombre completo]_  
+> **Alumno:** Camila Quispe  
 > **Código:** _[Tu código de estudiante]_  
 > **Curso:** Kubernetes y DevOps – S09 / AP7  
 > **Video:** _[Enlace YouTube no listado / Google Drive]_
