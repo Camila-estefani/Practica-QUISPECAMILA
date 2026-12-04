@@ -1,0 +1,79 @@
+name: Build & Deploy API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  id-token: write   # Necesario para OIDC
+  contents: read
+
+env:
+  AWS_REGION:    us-east-1
+  ECR_REPO:      andes-api-${{ vars.APELLIDO }}
+  CLUSTER_NAME:  andes-eks-${{ vars.APELLIDO }}
+  NAMESPACE:     andes-prod
+  DEPLOYMENT:    api
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1 ── Checkout ────────────────────────────────────────────────────────────
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 2 ── Autenticar en AWS con OIDC (sin llaves fijas) ───────────────────────
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # 3 ── Login ECR ───────────────────────────────────────────────────────────
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 4 ── Build & push ────────────────────────────────────────────────────────
+      - name: Build, tag and push image
+        id: build
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ github.sha }}
+        run: |
+          IMAGE="$REGISTRY/$ECR_REPO:$TAG"
+          docker build -t "$IMAGE" apps/api/
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      # 5 ── Configurar kubectl ──────────────────────────────────────────────────
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --region "$AWS_REGION" \
+            --name   "$CLUSTER_NAME"
+
+      # 6 ── Actualizar imagen en el Deployment ──────────────────────────────────
+      - name: Deploy to EKS
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          kubectl set image deployment/$DEPLOYMENT \
+            api="$IMAGE" \
+            -n "$NAMESPACE"
+          kubectl rollout status deployment/$DEPLOYMENT \
+            -n "$NAMESPACE" \
+            --timeout=120s
+
+      # 7 ── Actualizar ConfigMap con la versión ─────────────────────────────────
+      - name: Patch APP_VERSION in ConfigMap
+        run: |
+          kubectl patch configmap api-config \
+            -n "$NAMESPACE" \
+            --type merge \
+            -p "{\"data\":{\"APP_VERSION\":\"${{ github.sha }}\"}}"

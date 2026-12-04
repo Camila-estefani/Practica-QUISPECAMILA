@@ -1,0 +1,6 @@
+# Renombra este archivo a terraform.tfvars y completa los valores.
+# NUNCA subas terraform.tfvars al repositorio (ya está en .gitignore).
+
+aws_region = "us-east-1"
+apellido   = "garcia"          # tu apellido en minúsculas
+alumno_tag = "garcia-camila"   # apellido-nombre

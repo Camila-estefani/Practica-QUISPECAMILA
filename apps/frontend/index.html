@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Andes Market</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f0f4f8; color: #2d3748; }
+    header { background: #2b6cb0; color: white; padding: 1rem 2rem; }
+    header h1 { font-size: 1.8rem; }
+    header p  { font-size: 0.85rem; opacity: 0.8; }
+    main { max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+    .card { background: white; border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    h2 { margin-bottom: 1rem; color: #2b6cb0; }
+    .form-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+    input { padding: 0.5rem 0.75rem; border: 1px solid #cbd5e0; border-radius: 6px;
+            font-size: 0.95rem; flex: 1; min-width: 120px; }
+    button { padding: 0.5rem 1.25rem; background: #2b6cb0; color: white; border: none;
+             border-radius: 6px; cursor: pointer; font-size: 0.95rem; }
+    button:hover { background: #2c5282; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 0.65rem 1rem; text-align: left; border-bottom: 1px solid #e2e8f0; }
+    th { background: #ebf4ff; color: #2b6cb0; font-weight: 600; }
+    #status { font-size: 0.85rem; margin-top: 0.75rem; color: #48bb78; min-height: 1.2rem; }
+    .error { color: #e53e3e !important; }
+    footer { text-align: center; padding: 1.5rem; font-size: 0.8rem; color: #718096; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🏔️ Andes Market</h1>
+    <p>Catálogo de productos – desplegado en Amazon EKS</p>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2>Agregar producto</h2>
+      <div class="form-row">
+        <input id="name"  type="text"   placeholder="Nombre del producto" />
+        <input id="price" type="number" placeholder="Precio (S/.)" min="0" step="0.01" />
+        <input id="stock" type="number" placeholder="Stock"              min="0" />
+        <button onclick="addProduct()">Agregar</button>
+      </div>
+      <p id="status"></p>
+    </div>
+
+    <div class="card">
+      <h2>Productos</h2>
+      <table>
+        <thead><tr><th>#</th><th>Nombre</th><th>Precio</th><th>Stock</th></tr></thead>
+        <tbody id="products-body"><tr><td colspan="4">Cargando…</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+
+  <footer>Andes Market · Kubernetes &amp; DevOps – AP7</footer>
+
+  <script>
+    const API = '/api/products';
+
+    async function loadProducts() {
+      try {
+        const res  = await fetch(API);
+        const data = await res.json();
+        const body = document.getElementById('products-body');
+        if (!data.products || data.products.length === 0) {
+          body.innerHTML = '<tr><td colspan="4">Sin productos aún.</td></tr>';
+          return;
+        }
+        body.innerHTML = data.products.map(p => `
+          <tr>
+            <td>${p.id}</td>
+            <td>${p.name}</td>
+            <td>S/. ${parseFloat(p.price).toFixed(2)}</td>
+            <td>${p.stock}</td>
+          </tr>`).join('');
+      } catch (e) {
+        document.getElementById('products-body').innerHTML =
+          '<tr><td colspan="4" style="color:#e53e3e">Error al cargar productos.</td></tr>';
+      }
+    }
+
+    async function addProduct() {
+      const name  = document.getElementById('name').value.trim();
+      const price = document.getElementById('price').value;
+      const stock = document.getElementById('stock').value || 0;
+      const st    = document.getElementById('status');
+
+      if (!name || !price) { st.className='error'; st.textContent='Nombre y precio son requeridos.'; return; }
+
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, price: parseFloat(price), stock: parseInt(stock) })
+        });
+        if (!res.ok) throw new Error(await res.text());
+        st.className=''; st.textContent='✓ Producto agregado.';
+        document.getElementById('name').value  = '';
+        document.getElementById('price').value = '';
+        document.getElementById('stock').value = '';
+        loadProducts();
+      } catch (e) {
+        st.className='error'; st.textContent='Error: ' + e.message;
+      }
+    }
+
+    loadProducts();
+    setInterval(loadProducts, 10000);
+  </script>
+</body>
+</html>
